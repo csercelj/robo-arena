@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.tmp
+brains backup */
+# Saved while training. A few fights are included anyway, for replay.bat.
+brains/fights/
+brains/history/
+brains/live.npz
