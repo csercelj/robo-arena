@@ -8,20 +8,20 @@ You can fight against them, let them fight each other, watch how they learned, o
 
 ## The robots
 
-| Robot | Style | Special moves |
-|---|---|---|
-| **Hammer bot** (blue) | Slow and tough | Throws a hook that pulls you in, storms forward in a steam charge, flies on his jets |
-| **Blade bot** (green) | Fast and close | Slides under attacks and right through blocks, his double jump is a flip that blocks everything |
-| **Gun bot** (red) | Fights from far away | A flash of light turns you to stone, rolls and sprays shots around him |
-| **Ring bot** (pink) | Floats and aims all around | Tornado, and a pirouette that goes right through you and knocks you over |
-| **Ninja bot** (poison green) | Quick and tricky | Throws his sais right through you and teleports to them, climbs walls, drops a cloud of poison and turns into one himself to get away |
-| **Knight bot** (yellow) | Slow hits, wild rides | Spins up his wheel, races over walls and ceiling and runs his lance through you, whirls around |
-| **Squid bot** (violet) | Floats on water, keeps you busy from afar | Rises on his water jets, sprays ink that glues you to the ground, traps you in a bubble, surfs on a wave |
-| **Old bot** (stone gray) | Slow old wizard, overgrown with moss | His magic ball follows you, small shots gather above him and then fly at you, thorny vines burst out of his back, rolls on and on like a boulder |
-| **Boxer bot** (copper) | Heavy hitter on a big steel spring | Shoots out steel balls on springs, squeezes his spring and jumps higher than anybody, slams down on his iron foot, punches so fast that flames shoot out |
-| **Oven bot** (black, red lid) | Sets everything on fire | Throws coal and blows it up, rides on his own explosions, slides on oil, blows wind full of oil that turns into a flamethrower |
+Every robot has a quick attack (**D**), a heavy attack that can be charged (**S**), a block (**A**) and a special move (**Space**). A block keeps off 80% of the damage while its energy lasts, but a fully charged attack empties the shield at once.
 
-Every robot also has a quick attack, a heavy attack that can be charged, and a block. A block keeps off 80% of the damage while its energy lasts. A fully charged attack empties the shield at once, and it takes over a second to come back.
+| Robot | Style | Moveset |
+|---|---|---|
+| **Hammer bot** (blue) | Slow and tough | **Space** throws a hook that pulls you in. Left or right twice and hold: steam charge. Up twice and hold: he flies on his jets, with the same steam. |
+| **Blade bot** (green) | Fast and close | **Space** slides under attacks and right through blocks. Jump again in the air: a flip that blocks everything. |
+| **Gun bot** (red) | Fights from far away | **Space** is a flash of light that turns you to stone. Down + left or right: he rolls and sprays shots around him. |
+| **Ring bot** (pink) | Floats and aims all around | **Space** is a tornado. Any arrow twice: a pirouette that goes right through you and knocks you over. |
+| **Ninja bot** (poison green) | Quick and tricky | **S** throws a sai. It marks you, and the next **D** goes through your block. Down twice: he teleports to the sai. **Space** drops a cloud of poison, and he turns into one himself to get away. He can climb the side walls. |
+| **Knight bot** (yellow) | Slow hits, wild rides | Down spins up his wheel, down again races off, also up walls and along the ceiling. When he is fast, his lance goes right through you. He can keep his shield up while he drives, races and charges **S**. **Space** whirls around. |
+| **Squid bot** (violet) | Floats on water, keeps you busy from afar | Hold up: she rises on her water jets. Hold down + left or right and let go: she surfs on a wave. **S** traps you in a bubble. **Space** sprays ink that glues you to the ground. |
+| **Old bot** (stone gray) | Slow old wizard, overgrown with moss | **S** is a magic ball that follows you, even if he throws it the other way. Down + left or right: he rolls on and on like a boulder, down again stops. **Space** lets thorny vines burst out of his back. |
+| **Boxer bot** (copper) | Heavy hitter on a big steel spring | He jumps with down: hold it to load his spring, and he jumps higher than anybody. Up dodges, left or right twice is a quick step, and nothing can hit him meanwhile. **S** shoots out a steel ball, in the air he stomps you into the ground. **Space** punches so fast that flames shoot out. |
+| **Oven bot** (black, red lid) | Sets everything on fire | **S** throws coal, and **S** again blows it up once it glows. In the air the explosion carries him. Left or right twice: he slides on oil, and the sparks of **D** set it on fire. **Space** blows wind full of oil, and through fire it becomes a flamethrower. |
 
 ## Play it (Windows)
 
@@ -44,18 +44,7 @@ Every robot also has a quick attack, a heavy attack that can be charged, and a b
 | V | In full screen: win rates next to the fight, or only the fight |
 | Enter / Esc | Restart / quit |
 
-**More moves**
-- Down twice drops through a platform. In the air, holding down falls right through it.
-- Hammer bot: left or right twice and hold for the steam charge, up twice and hold to fly. Space throws the hook.
-- Blade bot: jump again in the air for the shield flip.
-- Gun bot: down + left or right rolls, and he sprays shots all around by himself.
-- Ring bot: any arrow twice for a pirouette.
-- Ninja bot: hold and release S to throw a sai, down twice teleports to it. Whoever it hits is marked, and the next D hits him harder. Jump against a side wall to climb it. Space drops the poison cloud.
-- Knight bot: down spins up the wheel, down again races off, also up walls and along the ceiling. Fast enough, he runs his lance through you. Space is the whirl.
-- Squid bot: hold up to rise. Hold down + left or right and let go to surf on a wave. S traps you in a bubble, Space sprays ink.
-- Old bot: D summons three small shots, S throws the magic ball, longer makes it bigger. Down + left or right rolls like a boulder until you press down again. Space lets the vines grow.
-- Boxer bot: he jumps with down instead of up, and the longer you hold it, the higher. Up dodges on the spot, left or right twice is a quick step. S shoots his steel ball, in the air it slams him down on his foot. Space is the row of flaming punches.
-- Oven bot: S throws coal, longer throws it farther, and S again blows it up as soon as it glows. Left or right twice slides on oil. Hold Space to blow oily wind. The sparks of D set oil on fire, and wind through fire is a flamethrower.
+Down twice drops through a platform. In the air, holding down falls right through it.
 
 ## Other things to try
 
