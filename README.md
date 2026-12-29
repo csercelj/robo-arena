@@ -1,8 +1,8 @@
 # Robo Arena
 
-A 2D fighting game with nine robots that **teach themselves to fight**. Nobody programmed their tactics: the first four fought more than 640,000 matches against each other and learned from winning and losing. The ninja, the knight, the squid and the old bot came later. The squid and the old bot are brand new, so they are still learning the basics. The spring bot is the newest one and has only just started to learn.
+A 2D fighting game with ten robots that **teach themselves to fight**. Nobody programmed their tactics: they fight each other again and again and learn from winning and losing. So far they have trained for about 70 hours and made more than 2 billion decisions. The oven bot is the newest one.
 
-![Four fights between the trained robots](docs/fights.gif)
+![Five fights between the trained robots](docs/fights.gif)
 
 You can fight against them, let them fight each other, watch how they learned, or keep training them.
 
@@ -70,7 +70,7 @@ Training also needs [PyTorch](https://pytorch.org/get-started/locally/). Install
 
 ## How the learning works
 
-- Every robot has its own small neural network. 15 times per second it gets 214 numbers, such as positions, speeds, health and shots, and picks its next action.
+- Every robot has its own small neural network. 15 times per second it gets 279 numbers, such as positions, speeds, health and shots, and picks its next action.
 - The robots see their enemy 0.2 seconds late, so their reactions are about as fast as a human's.
 - They learn with reinforcement learning (PPO) through self-play: a knockout is good, losing is bad, and running down the clock counts as bad too, so nobody runs away.
 - All of them learn at the same time, partly against older versions of each other, so they don't forget old tricks.
