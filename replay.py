@@ -7,7 +7,7 @@ import tkinter as tk
 from pathlib import Path
 
 from arena import DT, FLOOR, WIDTH, Arena
-from play import BLUE_LIGHT, GREEN_LIGHT, LIGHT, Game
+from play import BLUE_LIGHT, FULL_HELP, GREEN_LIGHT, LIGHT, Game
 from recording import EVENTS, FIGHTS, count_fights, load_fight, show
 
 if len(sys.argv) > 1 and __name__ == "__main__":
@@ -28,6 +28,7 @@ class Replay(Game):
 
     def draw_help(self):
         y = FLOOR + 66
+        self.text(WIDTH / 2, y, FULL_HELP, 14, LIGHT, tag="static")
         self.text(0, y, "Left/Right earlier or later   Up/Down other fight", 14,
                   BLUE_LIGHT, "w", tag="static")
         self.text(WIDTH, y, "Space pause   F faster   Esc quit", 14, GREEN_LIGHT, "e",

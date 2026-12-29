@@ -4,8 +4,26 @@ import random
 
 import numpy as np
 
-from arena import FLOOR, PAIRS, ROBOTS, WIDTH, Arena
-from brain import (CHOICES, DECIDE_EVERY, SIZE_IN, Eyes, choose, decode, observe, think)
+from arena import FLOOR, LEARNING, PAIRS, ROBOTS, WIDTH, Arena
+from brain import (CHOICES, DECIDE_EVERY, NAMES, SIZE_IN, Eyes, choose, decode, observe, think)
+
+# Write a name here, such as "ninja", and that robot is in every training fight. All robots
+# still learn, but the others only meet him. With None everybody fights everybody.
+FOCUS = None
+TRAINED = [pair for pair in PAIRS if FOCUS is None or NAMES.index(FOCUS) in pair]
+
+# This robot is new and gets more practice. Empty: all robots are treated alike.
+NEWCOMERS = tuple(NAMES.index(name) for name in ("oven",))
+# With True it meets an early version of the enemy in most of its fights. Those get better on
+# their own as soon as it wins often, see learner.py. With False it only meets the newest ones.
+EARLY_ENEMIES = False
+NEW_PAIRS = [(a, b) for a, b in TRAINED if a not in NEWCOMERS and b in NEWCOMERS]
+WEAKER = NEW_PAIRS if EARLY_ENEMIES else []
+
+
+def share(pair):
+    """How big the part of the arenas is that each pair gets. A newcomer needs the practice most."""
+    return 6 if pair in NEW_PAIRS and not FOCUS else 1
 
 # ---- Rewards: what the robots are trying to achieve ----
 WIN = 1.0               # knocked the enemy out
@@ -45,17 +63,24 @@ def random_start(arena, rng):
 
 def plan(count):
     """Who fights in which arena. Returns two tables with one row per side:
-    which robot plays there, and whether it uses its newest brain. Every pair of
-    robots gets the same number of arenas. In half of those both brains are the
-    newest. In the rest one side uses an older one, so nobody forgets old tricks."""
-    assert count % (4 * len(PAIRS)) == 0, "every pair needs a multiple of 4 arenas"
+    which robot plays there, and whether it uses its newest brain. See share() for
+    how many arenas a pair gets. In half of those both brains are the newest. In the rest one
+    side uses an older one, so nobody forgets old tricks.
+    With a newcomer it is only ever the other side, and only with EARLY_ENEMIES."""
+    whole = sum(map(share, TRAINED))
+    assert count % whole == 0, f"ARENAS in learner.py must be a multiple of {whole}"
     kinds = np.empty((2, count), int)
     newest = np.ones((2, count), bool)
-    each = count // len(PAIRS)
-    for p, pair in enumerate(PAIRS):
-        start = p * each
+    end = 0
+    for pair in TRAINED:
+        each = share(pair) * count // whole
+        start, end = end, end + each
         kinds[:, start:start + each] = np.array(pair)[:, None]
         half, quarter = start + each // 2, each // 4
+        if pair in WEAKER:
+            newest[0, start + each // 3:start + each] = False
+        if pair in NEW_PAIRS:
+            continue
         newest[1, half:half + quarter] = False
         newest[0, half + quarter:start + each] = False
     return kinds, newest
@@ -73,8 +98,13 @@ class Fights:
         self.normal = [False] * count      # started like a real match?
         self.both_newest = newest[0] & newest[1]
         # For every robot: the places (side, arena) where it plays with each brain.
-        self.new_spots = [np.nonzero((self.kinds == k) & newest) for k in range(len(ROBOTS))]
-        self.old_spots = [np.nonzero((self.kinds == k) & ~newest) for k in range(len(ROBOTS))]
+        self.new_spots = [np.nonzero((self.kinds == k) & newest) for k in range(LEARNING)]
+        weaker = {pair: (self.kinds == np.array(pair)[:, None]).all(axis=0) & ~newest for pair in WEAKER}
+        self.weak_spots = {pair: np.nonzero(there) for pair, there in weaker.items()}
+        self.weaker = np.any([there.any(axis=0) for there in weaker.values()], axis=0) \
+            if weaker else np.zeros(count, bool)
+        self.old_spots = [np.nonzero((self.kinds == k) & ~newest & ~self.weaker)
+                          for k in range(LEARNING)]
         for k in range(count):
             self._restart(k)
 
@@ -98,7 +128,7 @@ class Fights:
             seen[i] = rows
         return seen, mirror
 
-    def run(self, steps, new_brains, old_brains):
+    def run(self, steps, new_brains, old_brains, weak_brains):
         n = len(self.arenas)
         seen = np.empty((2, steps + 1, n, SIZE_IN), dtype=np.float32)
         picks = np.empty((2, steps, n, len(CHOICES)), dtype=np.int8)
@@ -106,15 +136,19 @@ class Fights:
         reward = np.zeros((2, steps, n), dtype=np.float32)
         done = np.zeros((steps, n), dtype=np.float32)
         results = []                       # (left robot, right robot, winner, knockout, seconds)
+        practice = []                      # (left robot, newcomer, did the newcomer win?)
 
         view, mirror = self._look()
         for t in range(steps):
             seen[:, t] = view
             scores = np.empty((2, n, sum(CHOICES)), dtype=np.float32)
-            for k in range(len(ROBOTS)):
+            for k in range(LEARNING):
                 new, old = self.new_spots[k], self.old_spots[k]
                 scores[new] = think(new_brains[k], view[new])
-                scores[old] = think(old_brains[k], view[old])
+                if len(old[0]):
+                    scores[old] = think(old_brains[k], view[old])
+            for pair, weak in self.weak_spots.items():
+                scores[weak] = think(weak_brains[pair], view[weak])
             choices = []
             for i in (0, 1):
                 picks[i, t], likely[i, t] = choose(scores[i], self.rng)
@@ -141,10 +175,12 @@ class Fights:
                     if self.normal[k] and self.both_newest[k]:
                         results.append((*self.kinds[:, k].tolist(), arena.winner, min(a.health, b.health) <= 0,
                                         60 - arena.time_left))
+                    elif self.normal[k] and self.weaker[k]:
+                        practice.append((*self.kinds[:, k].tolist(), arena.winner == 1))
                     self._restart(k)
             view, mirror = self._look()
         seen[:, steps] = view
-        return seen, picks, likely, reward, done, results
+        return seen, picks, likely, reward, done, results, practice
 
 
 def worker(pipe, count, seed):

@@ -5,6 +5,7 @@ adjusted so that decisions that worked out better than expected become more
 likely. Then the next round starts.
 """
 import argparse
+import copy
 import csv
 import multiprocessing as mp
 import random
@@ -17,12 +18,14 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from brain import CHOICES, FOLDER, NAMES, SIZE_IN, SIZE_OUT, load, save
-from arena import PAIRS
-from fights import plan, worker
-from recording import LIVE, record, record_live
+from brain import CHOICES, FOLDER, NAMES, SIZE_IN, SIZE_OUT, load, save, swap_in
+from arena import LEARNING, PAIRS
+from fights import FOCUS, TRAINED, WEAKER, plan, worker
+from recording import HISTORY, LIVE, LIVE_PAIRS, record, record_live, save_levels, weaker_version
 
-ARENAS = 48            # fights per process, a multiple of 24
+NAMES = NAMES[:LEARNING]
+
+ARENAS = 360           # fights per process: 4 for each pair, 24 with a newcomer
 STEPS = 128            # decisions per fight and round
 HIDDEN = 256           # brain size
 LEARN_RATE = 3e-4
@@ -33,10 +36,14 @@ SMOOTHING = 0.95
 CURIOSITY = 0.01       # reward for staying unpredictable, so they keep trying things
 CLIP = 0.2             # largest change per round, keeps learning stable
 KEEP_OLD_EVERY = 25    # rounds between saved versions (old rivals, and fights for replay.bat)
-SAVE_EVERY = 10
+SAVE_EVERY = 5
 LIVE_EVERY = 5         # rounds between new fights in the live window
 
-HISTORY = FOLDER / "history"
+# How good the weaker enemies of the newcomers are: 0 is the first version of a robot, 1 the
+# newest. A newcomer who wins often gets better ones, and one who loses often gets easier ones.
+WATCHED = 40           # fights that count for this
+TOO_EASY, TOO_HARD = 0.6, 0.4
+LEVEL_STEP = 0.03
 CHECKPOINT = FOLDER / "training.pt"
 
 
@@ -48,6 +55,14 @@ def network(size_out, last_scale):
         nn.init.zeros_(layer.bias)
     nn.init.orthogonal_(layers[-1].weight, last_scale)
     return nn.Sequential(*layers)
+
+
+def widen(table):
+    """Add inputs that count nothing yet, if a brain is older than the newest robot."""
+    if table.dim() != 2 or not SIZE_IN - 90 < table.shape[1] < SIZE_IN or table.shape[0] != HIDDEN \
+            or table.shape[1] == HIDDEN:
+        return table
+    return nn.functional.pad(table, (0, SIZE_IN - table.shape[1]))
 
 
 class Student:
@@ -72,8 +87,27 @@ class Student:
         return [self.brain.state_dict(), self.judge.state_dict(), self.optimizer.state_dict()]
 
     def restore(self, state):
-        for part, saved in zip((self.brain, self.judge, self.optimizer), state):
+        brain, judge, optimizer = state
+        for weights in (brain, judge):
+            weights["0.weight"] = widen(weights["0.weight"])
+        for memory in optimizer["state"].values():
+            for name in ("exp_avg", "exp_avg_sq"):
+                memory[name] = widen(memory[name])
+        for part, saved in zip((self.brain, self.judge, self.optimizer), (brain, judge, optimizer)):
             part.load_state_dict(saved)
+
+    def healthy(self):
+        """A brain with a number that is not finite can never fight or learn again."""
+        return all(torch.isfinite(table).all() for table in self.params)
+
+    def learn_safely(self, *fights):
+        """Learn from these fights, but forget them again if that broke the brain."""
+        before = copy.deepcopy(self.state())
+        self.learn(*fights)
+        if self.healthy():
+            return True
+        self.restore(before)
+        return False
 
     def learn(self, seen, picks, likely, reward, done):
         with torch.no_grad():
@@ -149,11 +183,15 @@ def main():
     students = [Student(device) for _ in NAMES]
     rounds = decisions = 0
     trained = 0.0                  # seconds, over all sessions
+    levels = {pair: 0.0 for pair in WEAKER}
+    lately = {pair: deque(maxlen=WATCHED) for pair in WEAKER}    # did the newcomer win?
     if CHECKPOINT.exists():
         saved = torch.load(CHECKPOINT, map_location=device, weights_only=True)
         for student, state in zip(students, saved["students"]):
             student.restore(state)
         rounds, decisions, trained = saved["rounds"], saved["decisions"], saved["trained"]
+        levels.update({pair: saved["levels"][f"{NAMES[pair[0]]} {NAMES[pair[1]]}"] for pair in levels
+                       if f"{NAMES[pair[0]]} {NAMES[pair[1]]}" in saved.get("levels", {})})
         print(f"Continuing after {trained / 60:.0f} minutes of training.")
     old = [[load(path) for path in sorted(HISTORY.glob(f"{name}_*.npz"))] for name in NAMES]
     for brains, student in zip(old, students):
@@ -165,8 +203,11 @@ def main():
             save(FOLDER / f"{name}.npz", student.weights())
         temporary = CHECKPOINT.with_suffix(".tmp")
         torch.save(dict(students=[s.state() for s in students], rounds=rounds,
-                        decisions=decisions, trained=trained), temporary)
-        temporary.replace(CHECKPOINT)
+                        decisions=decisions, trained=trained,
+                        levels={f"{NAMES[a]} {NAMES[b]}": level for (a, b), level in levels.items()}),
+                   temporary)
+        save_levels(levels)
+        swap_in(temporary, CHECKPOINT, 400)      # another program may be reading it right now
 
     pipes = []
     for k in range(args.processes):
@@ -177,9 +218,11 @@ def main():
         pipes.append(ours)
     print(f"Training on {torch.cuda.get_device_name(0) if device == 'cuda' else 'the processor'}"
           f" with {args.processes} fight processes. Press Ctrl+C to stop and save.", flush=True)
+    if FOCUS:
+        print(f"All robots learn. The {FOCUS} bot is in every fight.", flush=True)
 
     FOLDER.mkdir(exist_ok=True)
-    log_path = FOLDER / "training_log_4_robots.csv"
+    log_path = FOLDER / "training_log_10_robots.csv"
     new_log = not log_path.exists()
     log = open(log_path, "a", newline="", encoding="utf-8")
     writer = csv.writer(log)
@@ -205,13 +248,14 @@ def main():
                     old[i].append(newest[i])
                 record(rounds, trained / 60, newest)   # for replay.bat
             if rounds % LIVE_EVERY == 0:
-                pair = PAIRS[rounds // LIVE_EVERY % len(PAIRS)]      # take turns
+                pair = LIVE_PAIRS[rounds // LIVE_EVERY % len(LIVE_PAIRS)]      # take turns
                 wins = recent[pair]
                 record_live(trained / 60, newest, pair,
                             sum(wins) / len(wins) if len(wins) >= 30 else None)
             for pipe in pipes:
                 rivals = [random.choice(brains) for brains in old]
-                pipe.send((STEPS, newest, rivals))
+                weaker = {pair: weaker_version(old[pair[0]], level) for pair, level in levels.items()}
+                pipe.send((STEPS, newest, rivals, weaker))
             parts = [receive(pipe) for pipe in pipes]
 
             def join(k, axis):
@@ -219,17 +263,28 @@ def main():
             seen, picks, likely, reward = join(0, 2), join(1, 2).long(), join(2, 2), join(3, 2)
             done = join(4, 1)
             both_done = torch.stack([done, done])
-            for student, mine in zip(students, spots):
+            for name, student, mine in zip(NAMES, students, spots):
                 # From (side, step, arena) to (step, place where this robot played).
                 def played(table):
                     return table.transpose(1, 2)[mine].transpose(0, 1)
-                student.learn(played(seen), played(picks), played(likely), played(reward),
-                              played(both_done))
+                if not student.learn_safely(played(seen), played(picks), played(likely),
+                                            played(reward), played(both_done)):
+                    print(f"WARNING: round {rounds} broke the {name} bot's brain, so it was "
+                          "undone.", flush=True)
 
             for part in parts:
                 results += part[5]
                 for left, right, winner, *_ in part[5]:
                     recent[left, right].append(winner == 0)
+                for left, right, won in part[6]:
+                    lately[left, right].append(won)
+            for pair, wins in lately.items():
+                if len(wins) == WATCHED:
+                    share = sum(wins) / WATCHED
+                    if share > TOO_EASY or share < TOO_HARD:
+                        change = LEVEL_STEP if share > TOO_EASY else -LEVEL_STEP
+                        levels[pair] = min(1.0, max(0.0, levels[pair] + change))
+                        wins.clear()
             rounds += 1
             decisions += STEPS * ARENAS * len(pipes)
             now = time.time()
@@ -249,10 +304,13 @@ def main():
                                  round(seconds, 1)] + [round(share, 3) for share in shares])
                 log.flush()
                 words = ", ".join(f"{NAMES[a]} {share:.0%} against {NAMES[b]}"
-                                  for (a, b), share in zip(PAIRS, shares))
+                                  for (a, b), share in zip(PAIRS, shares) if (a, b) in TRAINED)
                 print(f"{trained / 60:6.1f} min | {decisions / 1e6:6.1f} million decisions | "
                       f"{n:4d} matches: {knockouts:4.0%} knockouts, {seconds:4.1f} s long | "
                       f"wins: {words}", flush=True)
+                if levels:
+                    print("       weaker enemies: " + ", ".join(
+                        f"{NAMES[a]} for {NAMES[b]} {level:.2f}" for (a, b), level in levels.items()), flush=True)
                 results = []
     except KeyboardInterrupt:
         print("Stopping...")

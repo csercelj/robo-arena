@@ -6,3 +6,5 @@ brains backup */
 brains/fights/
 brains/history/
 brains/live.npz
+# The secret part of the address for the phone.
+phone_code.txt

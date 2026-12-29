@@ -13,7 +13,7 @@ import numpy as np
 from arena import FLOOR, MATCH_TIME, ROBOTS, WIDTH, Action
 
 FOLDER = Path(__file__).parent / "brains"
-NAMES = ("hammer", "blade", "gun", "ring")    # same order as ROBOTS
+NAMES = ("hammer", "blade", "gun", "ring", "ninja", "knight", "squid", "old", "spring", "oven")  # as in ROBOTS, spring is the boxer
 
 DECIDE_EVERY = 4               # game steps per decision, so 15 decisions a second
 REACTION = 3                   # decisions until a robot notices what the enemy does: 0.2 s
@@ -42,7 +42,7 @@ def _robot_view(r, m):
         r.charge is not None, r.charge or 0.0,
         r.blocking, r.guard, r.guard_broken,
         r.jump_held, r.jumping, r.jets_on,
-        phase is not None and hit is s.stab, r.can_double_jump, r.flip * m / 6,
+        phase is not None and hit is not s.heavy, r.can_double_jump, r.flip * m / 6,
         r.duck,
     )
 
@@ -74,6 +74,81 @@ def _tornado_view(r):
     """The updraft, which came with the ring bot."""
     rising = r.special == "rise"
     return r.special == "crouch", rising, rising and r.carrying
+
+
+SAIS_SEEN = 2
+
+
+def _ninja_view(r, watcher, m):
+    """Sais, climbing and poison, which came with the ninja bot. The places are where
+    the robot that looks at them would have to go."""
+    x, y = watcher.middle()
+    out = [r.armed / 2, r.climb * m, r.grip_left / 2.5, r.special == "brew"]
+    for sai in r.sais[:SAIS_SEEN]:
+        out += [1, (sai.x - x) * m / 400, (sai.y - y) / 200,
+                0 if sai.stuck else sai.vx * m / 1000, 0 if sai.stuck else sai.vy / 1000]
+    out += [0] * (5 * (SAIS_SEEN - len(r.sais)))
+    c = r.cloud
+    return tuple(out) + ((1, (c.x - x) * m / 200, (c.y - y) / 200, c.left / 3) if c else (0,) * 4)
+
+
+def _knight_view(r):
+    """Wheel, lance and whirl, which came with the knight bot. The hammer bot has no wheel, so
+    his first number is how much steam he has used up."""
+    return (r.rev or r.steam / 2, r.ride / 1000, r.track / 4, r.skewer, r.ride_wait == 0 and r.spec.wheel is not None,
+            r.special in ("wind", "whirl"), r.special in ("tip", "plunge", "stuck", "wedge"))
+
+
+def _teleport_view(r):
+    """Can he teleport again, and is he helpless because he is in the middle of it?"""
+    return r.spec.throw is not None and r.teleport_wait == 0, 2 * r.teleport
+
+
+def _mist_view(r):
+    """How much longer he is a cloud that nobody can hurt."""
+    return (1 - r.special_time / r.spec.special.mist_time if r.special == "mist" else 0,)
+
+
+def _squid_view(r):
+    """Water, ink and bubbles, which came with the squid bot."""
+    return r.tank, r.glue / 2, r.bubble, {"gulp": 1, "spray": 0.5}.get(r.special, 0), r.surge or 0
+
+
+def _old_view(r):
+    """Thorns and the boulder, which came with the old bot."""
+    return r.special == "sprout", r.special == "thorns", r.bowling, r.bowl_wait * 2
+
+
+def _spring_view(r):
+    """Stomp and flurry, which came with the boxer bot."""
+    return r.special in ("hang", "drop"), r.special in ("squash", "cool"), r.special == "heat", r.special == "beat"
+
+
+def _coal_view(r, watcher, m):
+    """The lump of coal that the oven bot has thrown, and how often he has ridden on its explosion.
+    The last number is how long heavy has to wait: until he can blow it up, or throw the next one."""
+    if not r.coal:
+        return (0,) * 5 + (r.blown / 2, 0, r.coal_wait)
+    x, y = watcher.middle()
+    return 1, (r.coal.x - x) * m / 400, (r.coal.y - y) / 200, r.coal.vx * m / 600, r.coal.vy / 1000, r.blown / 2, 3 * (r.coal.fuse or 0), max(0.0, r.coal.arm - r.coal.age)
+
+
+OIL_SEEN = 3
+
+
+def _oil_view(r, watcher, m):
+    """The trails of oil on the ground, and whether they burn."""
+    x, y = watcher.middle()
+    out = []
+    for oil in r.oil[-OIL_SEEN:]:
+        near, far = sorted(((oil.x1 - x) * m, (oil.x2 - x) * m))
+        out += [1, near / 400, far / 400, (oil.y - y) / 200, oil.fire is not None, oil.left / 5]
+    return tuple(out) + (0,) * (6 * OIL_SEEN - len(out))
+
+
+def _gust_view(r):
+    """The wind full of oil, and who is covered in oil or burns."""
+    return r.special == "inhale", r.special == "blow", r.special == "blow" and r.torch, r.oily / 4, r.burning / 2
 
 
 BULLETS_SEEN = 2
@@ -110,7 +185,13 @@ class Eyes:
 
     def look(self, arena):
         """Call this once per decision. Returns both robots and the bullets as they were."""
-        self.moments.append([copy.copy(robot) for robot in arena.robots]
+        robots = [copy.copy(robot) for robot in arena.robots]
+        for robot in robots:               # these move on, too
+            robot.sais = [copy.copy(sai) for sai in robot.sais]
+            robot.cloud = copy.copy(robot.cloud)
+            robot.coal = copy.copy(robot.coal)
+            robot.oil = [copy.copy(oil) for oil in robot.oil]
+        self.moments.append(robots
                             + [[SeenBullet(b, arena.robots.index(b.owner))
                                 for b in arena.bullets]])
         return self.moments[0]
@@ -133,10 +214,23 @@ def observe(arena, i, past):
         + tuple(other.spec is spec for spec in ROBOTS[:3])
         + _bullet_view(me, 1 - i, past[2], m)
         # New things always go to the end, so older brains can be extended.
-        + _tornado_view(me) + _tornado_view(other) + (other.spec is ROBOTS[3],)), m
+        + _tornado_view(me) + _tornado_view(other) + (other.spec is ROBOTS[3],)
+        + _ninja_view(me, me, m) + _ninja_view(other, me, m) + (other.spec is ROBOTS[4],)
+        + _knight_view(me) + _knight_view(other) + (other.spec is ROBOTS[5],)
+        + _teleport_view(me) + _teleport_view(other) + _mist_view(me) + _mist_view(other)
+        + (me.marked / 2, other.marked / 2)
+        + _squid_view(me) + _squid_view(other) + (other.spec is ROBOTS[6],)
+        + _old_view(me) + _old_view(other) + (other.spec is ROBOTS[7],)
+        + _spring_view(me) + _spring_view(other) + (other.spec is ROBOTS[8],)
+        + _coal_view(me, me, m) + _coal_view(other, me, m) + (other.spec is ROBOTS[9],)
+        + _oil_view(me, me, m) + _oil_view(other, me, m)
+        + _gust_view(me) + _gust_view(other)
+        + (me.spark_wait / 3, other.spark_wait / 3)), m
 
 
-SIZE_IN = 2 * 33 + 3 + 2 * 9 + 2 * 7 + len(ROBOTS) + 7 * BULLETS_SEEN + 2 * 3
+SIZE_IN = (2 * 33 + 3 + 2 * 9 + 2 * 7 + len(ROBOTS) + 7 * BULLETS_SEEN + 2 * 3
+           + 2 * (8 + 5 * SAIS_SEEN) + 2 * 7 + 2 * 2 + 2 + 2 + 2 * 5 + 2 * 4 + 2 * 4 + 2 * 8
+           + 2 * 6 * OIL_SEEN + 2 * 5 + 2)
 SIZE_OUT = sum(CHOICES)
 
 
@@ -173,9 +267,9 @@ def choose(scores, rng):
     return picks, likely
 
 
-def swap_in(temporary, path):
+def swap_in(temporary, path, tries=40):
     """Replace a file in one go, so nobody ever reads a half-written one."""
-    for _ in range(40):
+    for _ in range(tries):
         try:
             temporary.replace(path)
             return
@@ -193,7 +287,11 @@ def save(path, weights):
 
 def load(path):
     with np.load(path) as data:
-        return [data[f"arr_{k}"] for k in range(len(data.files))]
+        weights = [data[f"arr_{k}"] for k in range(len(data.files))]
+    missing = SIZE_IN - len(weights[0])        # it is older than the newest robot
+    if missing > 0:                            # new inputs count nothing until it learns more
+        weights[0] = np.pad(weights[0], ((0, missing), (0, 0)))
+    return weights
 
 
 class Pilot:
